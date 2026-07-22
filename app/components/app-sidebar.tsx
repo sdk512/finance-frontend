@@ -12,6 +12,7 @@ import {
 import Link from "next/link";
 
 import { useAuth } from "../hook/useAuth";
+import { useUserProfile } from "../context/UserProfileContext";
 import { BiBuilding } from "react-icons/bi";
 
 interface NavItem {
@@ -22,7 +23,9 @@ interface NavItem {
 }
 
 export function AppSidebar() {
-  const { user, loading } = useAuth();
+  const { user, loading: authLoading } = useAuth();
+  const { profile, loading: profileLoading } = useUserProfile();
+  const loading = authLoading || profileLoading;
 
   const navItems: NavItem[] = [
     {
@@ -81,7 +84,7 @@ export function AppSidebar() {
     },
   ];
 
-  const role = user?.role;
+  const role = profile?.role;
 
   // Only show sidebar if user is loaded
   if (loading || !user) {

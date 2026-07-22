@@ -37,10 +37,12 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { FiMail, FiLock, FiTrendingUp, FiEye, FiEyeOff } from "react-icons/fi";
 import { useAuth } from "@/app/hook/useAuth";
+import { useUserProfile } from "@/app/context/UserProfileContext";
 import { FirebaseConfigNotice } from "@/app/components/FirebaseConfigNotice";
 
 export default function LoginPage() {
   const { firebaseReady, login, user, loading } = useAuth();
+  const { profile } = useUserProfile();
   const router = useRouter();
 
   const [email, setEmail] = useState("");
@@ -48,7 +50,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const resolvedRole = useMemo(() => user?.role ?? "pending", [user]);
+  const resolvedRole = useMemo(() => profile?.role ?? "pending", [profile]);
 
   // Redirect if already logged in
   useEffect(() => {

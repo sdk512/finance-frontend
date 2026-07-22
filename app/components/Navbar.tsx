@@ -1,6 +1,7 @@
 "use client";
 import { FiLogOut, FiTrendingUp } from "react-icons/fi";
 import { useAuth } from "@/app/hook/useAuth";
+import { useUserProfile } from "@/app/context/UserProfileContext";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
@@ -12,6 +13,7 @@ const roleLabel: Record<string, string> = {
 
 export function Navbar() {
   const { user, logout } = useAuth();
+  const { profile } = useUserProfile();
   const router = useRouter();
 
   const handleLogout = async () => {
@@ -35,7 +37,7 @@ export function Navbar() {
             <div className="text-right">
               <div className="text-sm font-medium">{user.email}</div>
               <div className="text-xs text-muted-foreground">
-                {roleLabel[user.role]}
+                {profile ? roleLabel[profile.role] : ""}
               </div>
             </div>
 
