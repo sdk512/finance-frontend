@@ -12,7 +12,7 @@ import {
   FiLogOut,
 } from "react-icons/fi";
 import { useAuth } from "@/app/hook/useAuth";
-import { UserProfileProvider, useUserProfile } from "@/app/context/UserProfileContext";
+import { useUserProfile } from "@/app/context/UserProfileContext";
 import type { UserRole } from "@/app/types";
 
 interface NavItem {
@@ -112,9 +112,5 @@ function DashboardShell({ children }: { children: ReactNode }) {
 }
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
-  return (
-    <UserProfileProvider>
-      <DashboardShell>{children}</DashboardShell>
-    </UserProfileProvider>
-  );
+  return <DashboardShell>{children}</DashboardShell>;
 }
