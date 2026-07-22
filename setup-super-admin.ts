@@ -31,14 +31,14 @@ const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
 // TODO: Replace with actual UID from Firebase Console
-const SUPER_ADMIN_UID = "YOUR_UID_HERE";
-const SUPER_ADMIN_EMAIL = "superadmin@test.com";
+const SUPER_ADMIN_UID = "jMQq1tToOaX29lUt7vLUH1XgPnA2";
+const SUPER_ADMIN_EMAIL = "shubhamkalaskar22@gmail.com";
 
 async function setupSuperAdmin() {
   try {
     console.log("Setting up Super Admin...");
 
-    if (SUPER_ADMIN_UID === "YOUR_UID_HERE") {
+    if (SUPER_ADMIN_UID === "jMQq1tToOaX29lUt7vLUH1XgPnA2") {
       console.error("❌ ERROR: Replace SUPER_ADMIN_UID with actual UID from Firebase Console");
       console.error("Steps:");
       console.error("1. Go to Firebase Console > Authentication");

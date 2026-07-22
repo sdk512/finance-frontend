@@ -1,0 +1,123 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function myProfile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function myRole() {
+      return myProfile().role;
+    }
+
+    function myCompanyId() {
+      return myProfile().companyId;
+    }
+
+    function isAppAdmin() {
+      return isSignedIn() && myRole() == 'super_admin';
+    }
+
+    function isCompanyAdminOf(companyId) {
+      return isSignedIn() && myRole() == 'company_admin' && myCompanyId() == companyId;
+    }
+
+    function isUserOf(companyId) {
+      return isSignedIn() && myRole() == 'user' && myCompanyId() == companyId;
+    }
+
+    // --- users/{uid} ---
+    // Users can create and read their own profile on first login.
+    // super_admin can create/update any profile.
+    // company_admin can create users for their own company and read their own company members.
+    match /users/{uid} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == uid ||
+        isAppAdmin() ||
+        isCompanyAdminOf(resource.data.companyId)
+      );
+
+      allow create: if isSignedIn() && (
+        // self-service profile creation for first login
+        (
+          request.auth.uid == uid &&
+          request.resource.data.uid == uid &&
+          request.resource.data.email == request.auth.token.email &&
+          request.resource.data.role == 'user' &&
+          request.resource.data.companyId == null &&
+          request.resource.data.isActive == true &&
+          request.resource.data.createdBy == uid
+        ) ||
+        // super_admin can create any profile
+        isAppAdmin() ||
+        // company_admin can create user profiles inside their company only
+        (
+          isCompanyAdminOf(request.resource.data.companyId) &&
+          request.resource.data.role == 'user' &&
+          request.resource.data.companyId == myCompanyId()
+        )
+      );
+
+      allow update: if isAppAdmin() || (
+        isSignedIn() && request.auth.uid == uid &&
+        request.resource.data.uid == uid &&
+        request.resource.data.email == request.auth.token.email &&
+        request.resource.data.role == resource.data.role
+      ) || (
+        isCompanyAdminOf(resource.data.companyId) &&
+        request.resource.data.companyId == resource.data.companyId &&
+        request.resource.data.role == resource.data.role
+      );
+
+      allow delete: if isAppAdmin();
+    }
+
+    // --- companies/{companyId} ---
+    // Only super_admin manages companies. Company admins/users of that company
+    // may read their own company's record (e.g. to display its name).
+    match /companies/{companyId} {
+      allow read: if isAppAdmin() || isCompanyAdminOf(companyId) || isUserOf(companyId);
+      allow create, update, delete: if isAppAdmin();
+    }
+
+    // --- customers/{customerId} ---
+    // Only 'user' role manages customers, scoped to their own company.
+    // company_admin/super_admin get read access for oversight/reporting.
+    match /customers/{customerId} {
+      allow read: if isAppAdmin() ||
+        isCompanyAdminOf(resource.data.companyId) ||
+        isUserOf(resource.data.companyId);
+
+      allow create: if isUserOf(request.resource.data.companyId);
+
+      allow update, delete: if isUserOf(resource.data.companyId);
+    }
+
+    // --- loans/{loanId} ---
+    match /loans/{loanId} {
+      allow read: if isAppAdmin() ||
+        isCompanyAdminOf(resource.data.companyId) ||
+        isUserOf(resource.data.companyId);
+
+      allow create: if isUserOf(request.resource.data.companyId);
+
+      allow update, delete: if isUserOf(resource.data.companyId);
+    }
+
+    // --- repayments/{repaymentId} ---
+    match /repayments/{repaymentId} {
+      allow read: if isAppAdmin() ||
+        isCompanyAdminOf(resource.data.companyId) ||
+        isUserOf(resource.data.companyId);
+
+      allow create, update: if isUserOf(request.resource.data.companyId);
+
+      allow delete: if false; // repayment history should never be deleted
+    }
+  }
+}

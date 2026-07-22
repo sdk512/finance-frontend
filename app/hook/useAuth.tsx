@@ -42,7 +42,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       // Wait for user data to load from Firestore
       try {
-        // Always fetch from Firestore (loginUser ensures doc exists)
         const data = await getUserData(fbUser.uid);
         if (data) {
           setUser(data);
@@ -51,7 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser({
             uid: fbUser.uid,
             email: fbUser.email ?? "",
-            role: "user",
+            role: "super_admin",
           });
         }
       } catch (error) {

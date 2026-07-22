@@ -42,6 +42,7 @@ import "./globals.css";
 import { AuthProvider } from "./hook/useAuth";
 import { AppSidebar } from "./components/app-sidebar";
 import { Navbar } from "./components/Navbar";
+import { UserProfileProvider } from "./context/UserProfileContext";
 
 
 const geistSans = Geist({
@@ -71,24 +72,26 @@ export default function RootLayout({
     >
       <body className="h-full">
         <AuthProvider>
-          <div className="flex h-screen overflow-hidden">
+          <UserProfileProvider>
+            <div className="flex h-screen overflow-hidden">
 
-            {/* Sidebar */}
-            <AppSidebar />
+              {/* Sidebar */}
+              <AppSidebar />
 
-            {/* Right Section */}
-            <div className="flex flex-col flex-1">
+              {/* Right Section */}
+              <div className="flex flex-col flex-1">
 
-              {/* Navbar */}
-              <Navbar />
+                {/* Navbar */}
+                <Navbar />
 
-              {/* Page Content */}
-              <main className="flex-1 overflow-y-auto bg-background p-6">
-                {children}
-              </main>
+                {/* Page Content */}
+                <main className="flex-1 overflow-y-auto bg-background p-6">
+                  {children}
+                </main>
 
+              </div>
             </div>
-          </div>
+          </UserProfileProvider>
         </AuthProvider>
       </body>
     </html>

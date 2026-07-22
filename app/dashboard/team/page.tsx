@@ -1,268 +1,201 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { useAuth } from "@/app/hook/useAuth";
-import { getUsersByCompany } from "@/app/lib/firebase";
-import { createUserWithEmailAndPassword } from "firebase/auth";
-import { auth, db, type AppUser } from "@/app/lib/firebase";
-import { doc, setDoc } from "firebase/firestore";
-import { FiMail, FiUsers, FiCheck } from "react-icons/fi";
+import { useEffect, useState, type FormEvent } from "react";
+import { FiPlus } from "react-icons/fi";
+import { RoleGuard } from "@/app/components/RoleGuard";
+import { useUserProfile } from "@/app/context/UserProfileContext";
+import { listCompanyUsers, updateUserProfile } from "@/app/lib/firestore/users";
+import { callAdminApi } from "@/app/lib/apiClient";
+import type { UserProfile } from "@/app/types";
 
-export default function TeamPage() {
-  const { user, loading } = useAuth();
-  const router = useRouter();
+interface CreateTeamUserResponse {
+  uid: string;
+  email: string;
+  tempPassword: string;
+}
 
-  const [teamMembers, setTeamMembers] = useState<AppUser[]>([]);
-  const [loadingData, setLoadingData] = useState(true);
-  const [error, setError] = useState("");
+function TeamManagementContent() {
+  const { profile } = useUserProfile();
+  const [members, setMembers] = useState<UserProfile[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  // Form state
+  const [showForm, setShowForm] = useState(false);
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [isCreating, setIsCreating] = useState(false);
-  const [successMessage, setSuccessMessage] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [created, setCreated] = useState<CreateTeamUserResponse | null>(null);
 
-  // Redirect if not authorized - Only company_admin
+  const load = async () => {
+    if (!profile?.companyId) return;
+    setLoading(true);
+    const data = await listCompanyUsers(profile.companyId);
+    setMembers(data);
+    setLoading(false);
+  };
+
   useEffect(() => {
-    if (!loading && !user) {
-      router.push("/login");
-      return;
-    }
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.companyId]);
 
-    if (!loading && user && user.role !== "company_admin") {
-      router.push("/dashboard");
-    }
-  }, [user, loading, router]);
-
-  // Load team members
-  useEffect(() => {
-    if (!user || user.role !== "company_admin" || !user.companyId) return;
-
-    const loadTeam = async () => {
-      try {
-        setLoadingData(true);
-        setError("");
-        const members = await getUsersByCompany(user.companyId!);
-        setTeamMembers(members);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load team members");
-      } finally {
-        setLoadingData(false);
-      }
-    };
-
-    loadTeam();
-  }, [user]);
-
-  const handleCreateUser = async (e: React.FormEvent) => {
+  const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
-
-    if (!email || !password) {
-      setError("Email and password are required");
-      return;
-    }
-
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters");
-      return;
-    }
-
-    setIsCreating(true);
+    setSubmitting(true);
     setError("");
-    setSuccessMessage("");
-
+    setCreated(null);
     try {
-      // Create Firebase Auth user
-      const userCred = await createUserWithEmailAndPassword(auth, email, password);
-      const newUser = userCred.user;
-
-      // Create Firestore user document with user role
-      await setDoc(doc(db, "users", newUser.uid), {
-        email: newUser.email,
-        role: "user",
-        companyId: user?.companyId || null,
-      });
-
-      // Add to local list
-      setTeamMembers((prev) => [
-        ...prev,
-        {
-          uid: newUser.uid,
-          email: newUser.email ?? email,
-          role: "user",
-          companyId: user?.companyId,
-        },
-      ]);
-
-      setSuccessMessage(`✓ User "${email}" has been created and added to your team!`);
-
-      // Reset form
+      const result = await callAdminApi<CreateTeamUserResponse>(
+        "/api/admin/create-team-user",
+        { name, email }
+      );
+      setCreated(result);
+      setName("");
       setEmail("");
-      setPassword("");
+      await load();
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : "Failed to create user";
-      setError(errorMessage.replace("Firebase: ", ""));
+      setError(err instanceof Error ? err.message : "Failed to create user");
     } finally {
-      setIsCreating(false);
+      setSubmitting(false);
     }
   };
 
-  if (loading || loadingData) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="text-sm text-muted-foreground">Loading…</div>
-      </div>
-    );
-  }
-
-  if (!user || user.role !== "company_admin") {
-    return null;
-  }
+  const toggleActive = async (member: UserProfile) => {
+    await updateUserProfile(member.uid, { isActive: !member.isActive });
+    await load();
+  };
 
   return (
-    <div className="max-w-4xl">
-      <div className="mb-8">
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-          Manage Team
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Company Admin - Create and manage users in your company
-        </p>
+    <div>
+      <div className="mb-6 flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold text-foreground">Team</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Loan officers and staff in your company.
+          </p>
+        </div>
+        <button
+          onClick={() => setShowForm((s) => !s)}
+          className="flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90"
+        >
+          <FiPlus /> Add Team Member
+        </button>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-2">
-        {/* Create User Form */}
-        <div className="rounded-lg border border-border bg-card p-6">
-          <h2 className="mb-4 text-lg font-semibold text-foreground flex items-center gap-2">
-            <FiCheck className="h-5 w-5" />
-            Add New User
-          </h2>
-
-          {successMessage && (
-            <div className="mb-4 rounded-md border border-green-300 bg-green-50 px-3 py-2 text-xs text-green-900">
-              {successMessage}
-            </div>
-          )}
-
-          {error && (
-            <div className="mb-4 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-              {error}
-            </div>
-          )}
-
-          <form onSubmit={handleCreateUser} className="space-y-3">
-            {/* Email */}
+      {showForm && (
+        <form
+          onSubmit={handleCreate}
+          className="mb-6 space-y-4 rounded-2xl border border-border bg-card p-6 shadow-sm"
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-foreground">
-                Email Address
-              </label>
-              <div className="relative">
-                <FiMail className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full rounded-md border border-input bg-background py-2 pl-10 pr-3 text-sm text-foreground outline-none ring-ring/30 transition focus:border-ring focus:ring-2"
-                  placeholder="user@company.com"
-                />
-              </div>
-            </div>
-
-            {/* Password */}
-            <div>
-              <label className="mb-1 block text-xs font-medium text-foreground">
-                Password
-              </label>
+              <label className="mb-1.5 block text-sm font-medium text-foreground">Name</label>
               <input
-                type="password"
                 required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded-md border border-input bg-background py-2 px-3 text-sm text-foreground outline-none ring-ring/30 transition focus:border-ring focus:ring-2"
-                placeholder="••••••••"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none ring-ring/30 focus:border-ring focus:ring-2"
               />
-              <p className="mt-0.5 text-xs text-muted-foreground">Min 6 characters</p>
             </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-foreground">Email</label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none ring-ring/30 focus:border-ring focus:ring-2"
+              />
+            </div>
+          </div>
 
-            {/* Submit Button */}
+          {error && <p className="text-sm text-destructive">{error}</p>}
+
+          <div className="flex gap-3">
             <button
               type="submit"
-              disabled={isCreating}
-              className="w-full rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground shadow-sm transition hover:bg-primary/90 disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              disabled={submitting}
+              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
             >
-              {isCreating ? (
-                <>
-                  <span>Creating…</span>
-                </>
-              ) : (
-                <>
-                  <FiCheck className="h-4 w-4" />
-                  <span>Create User</span>
-                </>
-              )}
+              {submitting ? "Creating…" : "Create Team Member"}
             </button>
-          </form>
-
-          <div className="mt-4 rounded-md border border-blue-300 bg-blue-50 p-3 text-xs text-blue-900">
-            <p className="font-semibold mb-1">Note:</p>
-            <ul className="space-y-0.5">
-              <li>✓ Users will have &quot;User&quot; role</li>
-              <li>✓ Assigned to your company</li>
-              <li>✗ Cannot change roles</li>
-            </ul>
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="rounded-md border border-border px-4 py-2 text-sm text-foreground hover:bg-accent/40"
+            >
+              Cancel
+            </button>
           </div>
-        </div>
 
-        {/* Team Members List */}
-        <div className="rounded-lg border border-border bg-card p-6">
-          <h2 className="mb-4 text-lg font-semibold text-foreground flex items-center gap-2">
-            <FiUsers className="h-5 w-5" />
-            Team Members ({teamMembers.length})
-          </h2>
-
-          <div className="space-y-2 max-h-96 overflow-y-auto">
-            {teamMembers.length === 0 ? (
-              <p className="text-sm text-muted-foreground text-center py-8">
-                No team members yet. Create one using the form on the left.
+          {created && (
+            <div className="rounded-md border border-border bg-accent/20 p-4 text-sm">
+              <p className="font-medium text-foreground">Account created.</p>
+              <p className="mt-1 text-muted-foreground">
+                Share these credentials securely — shown only once:
               </p>
-            ) : (
-              teamMembers.map((member) => (
-                <div
-                  key={member.uid}
-                  className="flex items-center justify-between rounded-md border border-border bg-muted/50 p-3"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-foreground truncate">
-                      {member.email}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {member.role === "company_admin" ? "Admin" : "User"}
-                    </p>
-                  </div>
-                  <span className="inline-block rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary whitespace-nowrap ml-2">
-                    {member.role === "company_admin" ? "Admin" : "User"}
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
+              <p className="mt-2 font-mono text-foreground">Email: {created.email}</p>
+              <p className="font-mono text-foreground">Temp Password: {created.tempPassword}</p>
+            </div>
+          )}
+        </form>
+      )}
 
-      {/* Info Box */}
-      <div className="mt-6 rounded-md border border-blue-300 bg-blue-50 p-4 text-sm text-blue-900">
-        <p className="font-semibold mb-2">Company Admin Capabilities:</p>
-        <ul className="space-y-1 text-xs">
-          <li>✓ Create new users for your company</li>
-          <li>✓ View all users in your company</li>
-          <li>✓ Access company features (Customers, Loans, Repayments)</li>
-          <li>✗ Cannot create company admins (only Super Admin can)</li>
-          <li>✗ Cannot change user roles (only Super Admin can)</li>
-          <li>✗ Cannot create other companies</li>
-        </ul>
+      <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+        {loading ? (
+          <p className="p-6 text-sm text-muted-foreground">Loading team…</p>
+        ) : members.length === 0 ? (
+          <p className="p-6 text-sm text-muted-foreground">
+            No team members yet. Click "Add Team Member" to create the first one.
+          </p>
+        ) : (
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-border text-xs uppercase text-muted-foreground">
+              <tr>
+                <th className="px-6 py-3 font-medium">Name</th>
+                <th className="px-6 py-3 font-medium">Email</th>
+                <th className="px-6 py-3 font-medium">Status</th>
+                <th className="px-6 py-3" />
+              </tr>
+            </thead>
+            <tbody>
+              {members.map((m) => (
+                <tr key={m.uid} className="border-b border-border last:border-0">
+                  <td className="px-6 py-3 font-medium text-foreground">{m.name}</td>
+                  <td className="px-6 py-3 text-muted-foreground">{m.email}</td>
+                  <td className="px-6 py-3">
+                    <span
+                      className={
+                        m.isActive
+                          ? "rounded-full bg-green-500/10 px-2 py-0.5 text-xs text-green-600"
+                          : "rounded-full bg-red-500/10 px-2 py-0.5 text-xs text-red-600"
+                      }
+                    >
+                      {m.isActive ? "Active" : "Inactive"}
+                    </span>
+                  </td>
+                  <td className="px-6 py-3 text-right">
+                    <button
+                      onClick={() => toggleActive(m)}
+                      className="text-sm text-primary hover:underline"
+                    >
+                      {m.isActive ? "Deactivate" : "Activate"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
+  );
+}
+
+export default function TeamManagementPage() {
+  return (
+    <RoleGuard allowedRoles={["company_admin"]}>
+      <TeamManagementContent />
+    </RoleGuard>
   );
 }

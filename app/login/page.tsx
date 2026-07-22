@@ -34,8 +34,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent, useEffect } from "react";
-import { FiMail, FiLock, FiTrendingUp } from "react-icons/fi";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { FiMail, FiLock, FiTrendingUp, FiEye, FiEyeOff } from "react-icons/fi";
 import { useAuth } from "@/app/hook/useAuth";
 import { FirebaseConfigNotice } from "@/app/components/FirebaseConfigNotice";
 
@@ -45,8 +45,10 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const resolvedRole = useMemo(() => user?.role ?? "pending", [user]);
 
   // Redirect if already logged in
   useEffect(() => {
@@ -65,7 +67,15 @@ export default function LoginPage() {
       router.push("/dashboard");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Login failed";
-      setError(msg.replace("Firebase: ", ""));
+      const cleaned = msg.replace("Firebase: ", "").trim();
+
+      if (/offline|unavailable|network/i.test(cleaned)) {
+        setError("Could not reach Firestore. Please check your internet connection and Firebase setup.");
+      } else if (/permission|denied|forbidden/i.test(cleaned)) {
+        setError("Your Firestore rules are blocking access to your profile. Please update the Firestore rules and publish them.");
+      } else {
+        setError(cleaned || "Login failed. Please try again.");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -117,18 +127,26 @@ export default function LoginPage() {
               <div className="relative">
                 <FiLock className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <input
-                  type="password"
+                  type={showPassword ? "text" : "password"}
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full rounded-md border border-input bg-background py-2.5 pl-10 pr-3 text-sm text-foreground outline-none ring-ring/30 transition focus:border-ring focus:ring-2"
+                  className="w-full rounded-md border border-input bg-background py-2.5 pl-10 pr-10 text-sm text-foreground outline-none ring-ring/30 transition focus:border-ring focus:ring-2"
                   placeholder="••••••••"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((value) => !value)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition hover:text-foreground"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? <FiEyeOff className="h-4 w-4" /> : <FiEye className="h-4 w-4" />}
+                </button>
               </div>
             </div>
 
             {error && (
-              <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+              <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
                 {error}
               </div>
             )}
@@ -140,6 +158,13 @@ export default function LoginPage() {
             >
               {submitting ? "Signing in…" : "Sign in"}
             </button>
+
+            <div className="rounded-md border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+              <div className="font-medium text-foreground">Role status</div>
+              <div className="mt-1">
+                {loading ? "Checking your session…" : resolvedRole === "pending" ? "Waiting for role lookup…" : `Resolved role: ${resolvedRole}`}
+              </div>
+            </div>
 
             <p className="pt-2 text-center text-xs text-muted-foreground">
               Accounts are provisioned by your administrator.

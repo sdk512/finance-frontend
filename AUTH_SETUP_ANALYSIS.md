@@ -1,290 +1,286 @@
-# Auth Setup & Role-Based Navigation - Complete Analysis & Fixes
+# Firebase Authentication & Firestore Setup Analysis
 
-## 🔍 Issues Found & Fixed
+This document explains what must be configured in Firebase for the Finance Tracker app to load the dashboard correctly after login.
 
-### **Issue 1: Role Not Persisting After Login** ❌ → ✅
-**Problem:** Users would login but their role always defaulted to "user" instead of loading from Firestore.
+## Quick checklist
 
-**Root Cause:**
-- `loginUser()` function didn't create a user document after successful authentication
-- `getUserData()` returned null if no document existed
-- No auto-creation of user records in Firestore
+1. Enable Firebase Authentication and turn on Email/Password sign-in.
+2. Create a Firestore database for the project.
+3. Publish the Firestore rules from [firestore.rules](firestore.rules).
+4. Make sure the Firebase web config in [.env.local](.env.local) matches your project.
+5. Sign in with a valid Firebase Authentication user.
+6. Confirm a document exists in Firestore at users/{uid}.
+7. Reload the dashboard.
 
-**Fix Applied in `firebase.ts`:**
-```typescript
-export async function loginUser(email: string, password: string) {
-  const cred = await signInWithEmailAndPassword(auth, email, password);
-  const user = cred.user;
+## 1. What the app expects
 
-  // ✅ Ensure user document exists in Firestore
-  const userDocRef = doc(db, "users", user.uid);
-  const userSnap = await getDoc(userDocRef);
+The app uses:
 
-  if (!userSnap.exists()) {
-    // Create user document with default role
-    await setDoc(userDocRef, {
-      email: user.email,
-      role: "user",
-      companyId: null,
-    });
-  }
+- Firebase Authentication for sign-in/sign-out
+- Firestore for user profiles and app data
+- Optional Firebase Admin SDK for admin API routes
 
-  return user;
+The dashboard depends on the current signed-in user having a valid profile document in Firestore under the users collection.
+
+## 2. Firebase Console checklist
+
+### A. Enable Authentication
+
+In the Firebase Console:
+
+1. Open Authentication
+2. Go to Sign-in method
+3. Enable Email/password
+4. Save changes
+
+### B. Create Firestore database
+
+In the Firebase Console:
+
+1. Open Firestore Database
+2. Create a database
+3. Choose a region
+4. Start in test mode or publish secure rules
+
+### C. Publish the Firestore rules
+
+Use the rules from [firestore.rules](firestore.rules).
+
+These rules allow:
+
+- a user to create their own profile on first login
+- a user to read their own profile
+- super_admin to manage all profiles
+- company_admin to manage users in their own company
+
+If the rules are not published, the app may show errors such as:
+
+- "Failed to get document because the client is offline"
+- permission denied
+- profile load failure
+
+### D. Confirm the web config values
+
+The app reads Firebase web config from [.env.local](.env.local).
+
+Make sure these values are correct:
+
+```env
+NEXT_PUBLIC_FIREBASE_API_KEY=
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=
+NEXT_PUBLIC_FIREBASE_APP_ID=
+```
+
+If any of these are incorrect, Firebase Auth and Firestore will fail to initialize properly.
+
+## 3. What should exist in Firestore
+
+After login, the app tries to load a profile document at:
+
+```text
+users/{uid}
+```
+
+A valid profile document should contain fields like:
+
+```json
+{
+  "uid": "user-uid",
+  "email": "user@example.com",
+  "name": "User Name",
+  "role": "user",
+  "companyId": null,
+  "isActive": true,
+  "createdBy": "user-uid",
+  "createdAt": "timestamp"
 }
 ```
 
----
+The app now creates a basic profile automatically on first sign-in, but this only works if Firestore rules allow creation.
 
-### **Issue 2: Loading State Not Properly Managed** ❌ → ✅
-**Problem:** Sidebar and navbar would render before auth state was ready, causing UI flicker and loading state issues.
+## 4. Detailed Firestore setup for this project
 
-**Fixes Applied:**
+The current app expects these Firestore collections.
 
-**a) Enhanced `useAuth.tsx` Hook:**
-- Added proper error handling with logging
-- Always fetches from Firestore (ensures fresh data)
-- Loading state stays true until data is fetched
-- Refresh function for manual role updates
+### Collection: users
 
-**b) Created `layout-content.tsx` Component:**
-- Centralized auth state handling
-- Shows loading screen while checking auth
-- Only renders sidebar/navbar for authenticated users
-- Gracefully handles Firebase not configured
+Use the Firebase Auth UID as the document ID.
 
-**c) Updated `app-sidebar.tsx`:**
-- Returns null while loading (prevents rendering before ready)
-- Type-safe nav items with proper filtering
-- Smooth transitions with hover effects
+Example document:
 
----
-
-### **Issue 3: No Role Assignment Interface** ❌ → ✅
-**Problem:** Users couldn't assign roles after initial login; only admins could see user management.
-
-**Solution Implemented:**
-- Created `/dashboard/users` page with full role management UI
-- Only accessible to `company_admin` and `super_admin`
-- Features:
-  - View all users in your company (company_admin) or all users (super_admin)
-  - Edit roles with dropdown selector
-  - Save changes directly to Firestore
-  - Real-time UI updates
-
----
-
-### **Issue 4: Missing getAllUsers Function** ❌ → ✅
-**Problem:** Super admin couldn't view all users across companies.
-
-**Fix in `firebase.ts`:**
-```typescript
-// Get all users (super admin only)
-export async function getAllUsers(): Promise<AppUser[]> {
-  const snap = await getDocs(collection(db, "users"));
-  return snap.docs.map((d) => ({ uid: d.id, ...(d.data() as Omit<AppUser, "uid">) }));
+```json
+{
+  "uid": "abc123useruid",
+  "email": "admin@example.com",
+  "name": "Admin User",
+  "role": "super_admin",
+  "companyId": null,
+  "isActive": true,
+  "createdBy": "abc123useruid",
+  "createdAt": "2026-07-22T10:00:00.000Z"
 }
 ```
 
----
+Required fields:
 
-## 🎯 How the Auth Flow Now Works
+- uid: string
+- email: string
+- name: string
+- role: one of super_admin, company_admin, user
+- companyId: string or null
+- isActive: boolean
+- createdBy: string
+- createdAt: timestamp
 
-```
-1. User clicks "Sign in"
-   ↓
-2. Login form submits with email/password
-   ↓
-3. Firebase authenticates the user
-   ↓
-4. loginUser() creates Firestore user document if doesn't exist
-   ↓
-5. Auth state listener triggers
-   ↓
-6. getUserData() fetches role from Firestore
-   ↓
-7. User object updated in context with correct role
-   ↓
-8. Sidebar renders with role-appropriate menu items
-   ↓
-9. User sees their dashboard with their role permissions
-```
+Notes:
 
----
+- super_admin should have companyId = null
+- company_admin and user should have companyId set to the company document ID they belong to
 
-## 🔐 Role Hierarchy & Permissions
+### Collection: companies
 
-### **Three Role Levels:**
+Each company is stored as its own document. The document ID is auto-generated by Firestore when the app creates a company.
 
-| Role | Can Access | Special Features |
-|------|-----------|-----------------|
-| **user** | Dashboard only | View personal data |
-| **company_admin** | Dashboard, Customers, Loans, Repayments, Manage Users | Manage company users, assign roles |
-| **super_admin** | Everything | All features, manage all users, manage companies |
+Example document:
 
-### **Navigation Items by Role:**
-
-```
-Dashboard                → user, company_admin, super_admin
-Customers               → company_admin, super_admin
-Loans                   → company_admin, super_admin
-Repayments              → company_admin, super_admin
-Analytics               → super_admin
-Manage Users            → company_admin (+ super_admin via getAllUsers)
-Companies               → super_admin
+```json
+{
+  "name": "Sharma Finance",
+  "address": "Delhi, India",
+  "contactEmail": "contact@sharmafinance.com",
+  "contactPhone": "+91 98765 43210",
+  "companyAdminId": null,
+  "isActive": true,
+  "createdBy": "abc123useruid",
+  "createdAt": "2026-07-22T10:00:00.000Z"
+}
 ```
 
----
+Required fields:
 
-## 📋 File Changes Summary
+- name: string
+- address: string
+- contactEmail: string
+- contactPhone: string
+- companyAdminId: string or null
+- isActive: boolean
+- createdBy: string
+- createdAt: timestamp
 
-### **Modified Files:**
+### Collection: customers
 
-1. **`app/lib/firebase.ts`**
-   - Enhanced `loginUser()` to create user documents
-   - Added `getAllUsers()` function for super admin
-   - Improved error handling with console logging
+Each customer belongs to one company.
 
-2. **`app/hook/useAuth.tsx`**
-   - Better loading state management
-   - Improved error handling
-   - Refresh function with error logging
-   - Always fetches from Firestore for fresh data
+Example document:
 
-3. **`app/layout.tsx`**
-   - Simplified to use new `LayoutContent` component
-   - Removed inline layout logic
-
-4. **`app/components/app-sidebar.tsx`**
-   - Returns null while loading
-   - Type-safe navigation items
-   - Better styling with transitions
-
-### **New Files Created:**
-
-1. **`app/components/layout-content.tsx`**
-   - Manages auth state for layout
-   - Handles loading screens
-   - Shows/hides sidebar based on auth state
-
-2. **`app/dashboard/users/page.tsx`**
-   - Complete user management interface
-   - Role assignment UI
-   - Company admin vs super admin views
-   - Real-time Firestore updates
-
----
-
-## 🚀 How to Use Role Assignment
-
-### **For Company Admin:**
-1. Go to **Manage Users** (appears in sidebar only for company_admin)
-2. See all users in your company
-3. Click **Edit** on any user
-4. Change their role from User ↔ Company Admin
-5. Click **Save** to persist changes to Firestore
-
-### **For Super Admin:**
-1. Go to **Manage Users**
-2. See all users across ALL companies
-3. Can assign roles: User ↔ Company Admin ↔ Super Admin
-4. Changes are instant and persistent
-
----
-
-## ✅ Testing Checklist
-
-- [ ] Create test user account and login
-- [ ] Verify user role appears in navbar
-- [ ] Check sidebar shows correct menu items for role
-- [ ] Company admin can access "Manage Users" page
-- [ ] Can edit and save user roles
-- [ ] Super admin can see all users
-- [ ] Refresh page - user role persists
-- [ ] Logout and login again - role still there
-- [ ] Try to access protected route without permission (should redirect)
-
----
-
-## 🐛 Debugging Tips
-
-### **If roles still not working:**
-
-1. **Check Firestore:** Verify `users` collection exists with documents like:
-   ```json
-   {
-     "email": "user@example.com",
-     "role": "company_admin",
-     "companyId": "company123"
-   }
-   ```
-
-2. **Check Console Logs:** Look for errors in browser console (we added logging)
-
-3. **Verify Firebase Config:** Ensure `.env.local` has correct keys with `NEXT_PUBLIC_` prefix
-
-4. **Clear Auth State:** Logout, clear browser cache, login again
-
-### **Common Issues:**
-
-| Issue | Solution |
-|-------|----------|
-| "Loading…" stuck | Check Firebase config in .env.local |
-| Role shows "user" | Check Firestore document exists for user |
-| Sidebar empty | Verify user.role is being fetched correctly |
-| Can't access Manage Users | Ensure your role is company_admin or super_admin |
-
----
-
-## 📝 Next Steps (Optional Enhancements)
-
-1. **Add Role Guards:** Create middleware to protect routes by role
-2. **Add User Invitations:** Send invite links to create accounts with pre-assigned roles
-3. **Add Audit Logging:** Track who changed whose role and when
-4. **Add Role Descriptions:** Show what each role can do on assignment UI
-5. **Add Bulk Actions:** Change multiple users' roles at once
-6. **Add Role Approval Workflow:** Require approval before role changes
-
----
-
-## 📞 Standard Implementation Pattern Used
-
-This implementation follows Firebase + Next.js best practices:
-
-✅ **Auth Context Pattern** - Centralized auth state management
-✅ **Server Components** - Layout and pages use server rendering
-✅ **Client Components** - Only interactive parts marked with "use client"
-✅ **Firestore Patterns** - Proper collection structure and queries
-✅ **Role-Based Access** - Role field in user documents
-✅ **TypeScript** - Full type safety throughout
-✅ **Error Handling** - Graceful fallbacks and error messages
-
----
-
-## 🎓 Architecture Diagram
-
-```
-RootLayout (Server)
-    ↓
-AuthProvider (Client Context)
-    ↓
-LayoutContent (Client - Conditional Rendering)
-    ├─ Loading Screen (while auth checking)
-    ├─ Login Page (if not authenticated)
-    └─ Main Layout (if authenticated)
-        ├─ AppSidebar (filters items by role)
-        ├─ Navbar (shows user info & logout)
-        └─ Main Content (page components)
-
-Firestore Structure:
-├─ users/
-│  ├─ {uid}
-│  │  ├─ email
-│  │  ├─ role
-│  │  └─ companyId
-├─ companies/
-│  └─ {companyId}
+```json
+{
+  "id": "customerDocId",
+  "companyId": "companyDocId",
+  "name": "Rahul Verma",
+  "address": "Noida, UP",
+  "mobile": "9876543210",
+  "guarantorName": "Suresh Verma",
+  "guarantorAddress": "Noida, UP",
+  "guarantorMobile": "9123456780",
+  "documents": {
+    "aadhaarUrl": "https://storage.googleapis.com/....",
+    "panUrl": "https://storage.googleapis.com/....",
+    "otherUrls": []
+  },
+  "isActive": true,
+  "createdAt": "2026-07-22T10:00:00.000Z",
+  "createdBy": "abc123useruid"
+}
 ```
 
----
+Required fields:
 
-**All issues have been identified and fixed! The system now follows standard best practices for role-based authentication and navigation.**
+- id: string
+- companyId: string
+- name: string
+- address: string
+- mobile: string
+- guarantorName: string
+- guarantorAddress: string
+- guarantorMobile: string
+- documents: object
+- isActive: boolean
+- createdAt: timestamp
+- createdBy: string
+
+### Collections planned for later modules
+
+The app also defines these collection names for future features:
+
+- loans
+- repayments
+
+These are not required for the current dashboard shell, but they are expected by the data model and future loan/repayment modules.
+
+## 5. Recommended minimal setup for testing
+
+For a first test, create the following manually in Firestore:
+
+1. One user document in users with role super_admin
+2. One company document in companies
+3. One user document in users with role company_admin and companyId set to the company document ID
+
+This gives you a basic working test path for the dashboard.
+
+## 6. If the dashboard still fails to load
+
+### Problem: "Failed to get document because the client is offline"
+
+This usually means one of the following:
+
+- the device has no internet connection
+- Firestore rules are blocking access
+- the Firebase web config is wrong
+- the Firestore database is not properly initialized
+
+### Problem: sign-in works but the dashboard shows an error and sign-out button
+
+This usually means the app could not read the user profile document from Firestore.
+
+Check these in order:
+
+1. Is Firebase Authentication enabled for email/password?
+2. Is Firestore created and available?
+3. Were the Firestore rules published?
+4. Does the document exist under users/{uid}?
+5. Does the web config in [.env.local](.env.local) match the Firebase project?
+
+## 5. Optional: admin API routes
+
+If you want the admin API routes to work, add these values to [.env.local](.env.local):
+
+```env
+FIREBASE_PROJECT_ID=
+FIREBASE_CLIENT_EMAIL=
+FIREBASE_PRIVATE_KEY=
+```
+
+These are only needed for server-side Firebase Admin features.
+
+## 6. Recommended test flow
+
+1. Sign in with a valid Firebase Authentication user
+2. Confirm the user profile document is created in Firestore
+3. Open the dashboard
+4. Verify the app loads the correct role-based view
+
+## 7. Summary
+
+To make the dashboard load properly, make sure:
+
+- Authentication is enabled
+- Firestore is created
+- Firestore rules are published
+- Firebase web config is correct
+- the signed-in user has a profile document in users/{uid}
+
+If all of the above are correct, the dashboard should load normally.
